@@ -1,0 +1,10 @@
+{
+  "report_prefixes": ["CERN-TH"],
+  "affiliations": ["CERN"],
+  "match": "report",
+  "primary_categories": [],
+  "check_first_page": true,
+  "lookback_days": 10,
+  "max_posts": 5,
+  "include_abstract": true
+}

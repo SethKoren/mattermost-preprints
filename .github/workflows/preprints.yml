@@ -1,0 +1,81 @@
+name: Preprints
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Preview prints the messages. Send delivers them to your locked webhook.
+        type: choice
+        options: [preview, send]
+        default: preview
+        required: true
+  schedule:
+    - cron: '23 * * * *'
+
+permissions: {}
+concurrency:
+  group: preprints
+  cancel-in-progress: false
+
+jobs:
+  search:
+    if: >-
+      github.ref_name == github.event.repository.default_branch &&
+      (github.event_name == 'workflow_dispatch' || vars.AUTO_POST == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Ensure PDF reader is available
+        run: command -v pdftotext || (sudo apt-get update && sudo apt-get install -y poppler-utils)
+      - name: Test and find papers
+        env:
+          START: ${{ vars.START_DATE }}
+          MODE: ${{ inputs.mode || 'send' }}
+        run: |
+          python3 -m unittest -v
+          if [[ "$MODE" == send && -z "$START" ]]; then
+            echo "Set START_DATE before sending (YYYY-MM-DD)."
+            exit 1
+          fi
+          args=()
+          if [[ -n "$START" ]]; then args+=(--since "$START"); fi
+          python3 papers.py "${args[@]}" --output "$RUNNER_TEMP/papers.json"
+      - name: Preview
+        if: inputs.mode == 'preview'
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 delivery.py preview "$RUNNER_TEMP/papers.json"
+      - uses: actions/upload-artifact@v4
+        if: inputs.mode != 'preview'
+        with:
+          name: papers
+          path: ${{ runner.temp }}/papers.json
+          retention-days: 1
+          if-no-files-found: error
+
+  deliver:
+    needs: search
+    if: inputs.mode != 'preview'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: papers
+          path: ${{ runner.temp }}/matches
+      - name: Deliver once per arXiv ID
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+          MATTERMOST_WEBHOOK: ${{ secrets.MATTERMOST_WEBHOOK }}
+        run: python3 delivery.py send "$RUNNER_TEMP/matches/papers.json"
