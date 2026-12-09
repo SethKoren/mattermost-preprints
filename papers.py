@@ -24,7 +24,7 @@ def config(path="group.json"):
     c = json.loads(Path(path).read_text(encoding="utf8"))
     keys = {"report_prefixes", "affiliations", "primary_categories", "match",
             "lookback_days", "max_posts", "check_first_page", "include_abstract"}
-    if set(c) != keys or c["match"] not in MODES:
+    if set(c) - {"year_in_pdf_search"} != keys or c["match"] not in MODES:
         raise ValueError("Check group.json keys and match mode")
     for k in ("report_prefixes", "affiliations", "primary_categories"):
         if not isinstance(c[k], list) or any(not isinstance(v, str) or not v.strip()
@@ -42,6 +42,8 @@ def config(path="group.json"):
     for k in ("check_first_page", "include_abstract"):
         if type(c[k]) is not bool:
             raise ValueError(k)
+    if type(c.get("year_in_pdf_search", False)) is not bool:
+        raise ValueError("year_in_pdf_search")
     return c
 
 
@@ -98,7 +100,13 @@ def query(c, start):
             terms.append("r " + prefix + "-*" if re.fullmatch(r"[A-Za-z0-9.-]+", prefix)
                          else 'r "' + prefix + '"')
             if c["check_first_page"]:
-                terms.append('fulltext "' + prefix + '"')
+                # A bare prefix can occur in hundreds of bibliographies. Groups
+                # with year-based codes can narrow this expensive discovery step.
+                if c.get("year_in_pdf_search"):
+                    year = dt.datetime.now(dt.timezone.utc).year
+                    terms.extend(f'fulltext "{prefix}-{y}"' for y in range(start.year - 1, year + 2))
+                else:
+                    terms.append('fulltext "' + prefix + '"')
     if c["match"] != "report":
         for name in c["affiliations"]:
             terms.extend(['aff "' + name + '"', 'authors.raw_affiliations.value:"' + name + '"'])
@@ -183,10 +191,10 @@ def math(s):
         right = re.match(r"[A-Za-z0-9]+", parts[i+1])
         expr = parts[i].strip()
         if left:
-            expr = left[0] + expr
+            expr = r"\mathrm{" + left[0] + "}" + expr
             parts[i-1] = parts[i-1][:left.start()]
         if right:
-            expr += "{}" + right[0]
+            expr += r"\mathrm{" + right[0] + "}"
             parts[i+1] = parts[i+1][right.end():]
         parts[i] = expr
     return "$".join(parts)
@@ -218,10 +226,10 @@ def format_post(m, key, cats, numbers, flags, abstract):
     return "\n\n".join(filter(None, [heading, ", ".join(authors), links, summary]))
 
 
-def find(c, start, seen=()):
+def find(c, start, seen=(), *, rows=None):
     result = {}
     mode = c["match"]
-    for m in records(c, start):
+    for m in (records(c, start) if rows is None else rows):
         date = m.get("preprint_date") or m.get("earliest_date", "")
         if not re.fullmatch(r"\d{4}-\d\d-\d\d", date) or dt.date.fromisoformat(date) < start:
             continue

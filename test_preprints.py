@@ -1,4 +1,7 @@
 import base64
+import contextlib
+import io
+import inspect_paper
 import datetime as dt
 import json
 import os
@@ -51,7 +54,7 @@ class Search(unittest.TestCase):
 
     def test_format(self):
         text = self.find()[KEY]
-        for x in ("$N^3{}LO$", "**Zoë García**", "A. Other", "hep-th · Cross-listed in math-ph",
+        for x in (r"$\mathrm{N}^3\mathrm{LO}$", "**Zoë García**", "A. Other", "hep-th · Cross-listed in math-ph",
                   "arxiv.org/pdf/"+KEY, "arxiv.org/abs/"+KEY, "literature/42", r"$\alpha$"):
             self.assertIn(x, text)
         for x in ("@channel", "**A. Other", "Journal"):
@@ -129,6 +132,25 @@ class Search(unittest.TestCase):
             self.assertIn("page=2", fetch.call_args.args[0])
             self.assertIn("authors.raw_affiliations", fetch.call_args.args[0])
 
+    def test_known_example(self):
+        data = json.dumps(dict(hits=dict(hits=[dict(metadata=self.m)])))
+        self.c["match"] = "affiliation"
+        with patch.object(p, "fetch", return_value=data), contextlib.redirect_stdout(io.StringIO()) as out:
+            inspect_paper.inspect(KEY, self.c)
+            self.assertIn("Accepted by the local rules", out.getvalue())
+            self.assertIn("* García, Zoë Lab A", out.getvalue())
+            self.c["affiliations"] = ["Elsewhere"]
+            inspect_paper.inspect(KEY, self.c)
+            self.assertIn("Excluded", out.getvalue())
+
+    def test_year_filter_only_affects_discovery(self):
+        self.c.update(match="report", year_in_pdf_search=True)
+        start = dt.date(dt.date.today().year, 1, 1)
+        self.assertIn(f'fulltext "ABC-TH-{start.year-1}"', p.query(self.c, start))
+        self.assertIn("r ABC-TH-*", p.query(self.c, start))
+        self.c["year_in_pdf_search"] = False
+        self.assertIn('fulltext "ABC-TH"', p.query(self.c, start))
+
     def test_bad_pdf(self):
         with self.assertRaises(ValueError):
             p.extract(b"html")
@@ -157,6 +179,9 @@ class Search(unittest.TestCase):
 
 class Delivery(unittest.TestCase):
     def setUp(self):
+        quiet = contextlib.redirect_stdout(io.StringIO())
+        quiet.__enter__()
+        self.addCleanup(quiet.__exit__, None, None, None)
         self.log = Mock(entries={})
         self.batch = {KEY: "paper"}
         mock = patch.object(d, "request", return_value=(200, b"ok"))

@@ -4,6 +4,7 @@
   "match": "report",
   "primary_categories": [],
   "check_first_page": true,
+  "year_in_pdf_search": true,
   "lookback_days": 10,
   "max_posts": 5,
   "include_abstract": true

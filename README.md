@@ -4,6 +4,14 @@ Announce your group's new arXiv papers in a Mattermost channel. Find them by **r
 
 **No report numbers at your institute?** Set `"match": "affiliation"` and enter the names your institute uses on [INSPIRE](https://inspirehep.net/). You can try a preview without a Mattermost account or any credentials.
 
+## Setting this up with an AI assistant?
+
+Give your assistant the link to this repository and the following prompt. Two or three real paper IDs are especially helpful. You can do the whole setup through the first preview without sharing any passwords or webhook URLs.
+
+> Help me adapt https://github.com/SethKoren/mattermost-preprints for my research group. Read AGENTS.md and follow its setup instructions. Ask me for a few papers we would want and one we would exclude. Work in my own copy. Figure out the right report prefixes or affiliation spellings, test them on those papers, and show me what would have been posted recently. Stop before sending anything or enabling automatic posts.
+
+Prefer doing it yourself? [Jump to the setup steps](#set-up-your-group-in-github).
+
 ### What a post looks like
 
 > **A very small correction to a very large universe** — EXAMPLE-TH-2026-07<br>
@@ -19,7 +27,7 @@ The example is fictional. Real posts have clickable links, bold names for matchi
 
 ## Set up your group in GitHub
 
-1. **Fork** this repository. Work in your copy from here on. Open **Actions** and enable workflows if GitHub prompts you.
+1. **Fork** this repository. Work in your copy from here on. Open **Actions** and enable workflows if GitHub prompts you. Check that **Preprints** itself is enabled too.
 2. **Choose your papers.** Open [group.json](group.json), click the pencil, change the settings and commit to your default branch. The example below selects papers by affiliation alone. Replace the two names with spellings from a few of your group's INSPIRE records.
 3. **Pick a starting date.** In **Settings → Secrets and variables → Actions → Variables**, add a repository variable named `START_DATE` in `YYYY-MM-DD` format. Choose the earliest preprint date you want to announce. Yesterday is a reasonable start if today's arXiv papers were submitted yesterday. Allow extra days after a weekend.
 4. **Preview.** Go to **Actions → Preprints → Run workflow**, leave **preview** selected and run it. Open the run, then **search → Preview** to see the messages. No messages are sent. You can omit the starting date for a wider preview.
@@ -50,7 +58,7 @@ That's it. Both manual and automatic sends need `START_DATE`. Forking alone send
 | `either` | Either condition holds. A paper satisfying both appears once. |
 | `both` | Both conditions hold. |
 
-- **Report numbers.** Give prefixes such as `["CERN-TH", "EXAMPLE-PH"]`, without a trailing dash or wildcard. The usual formats are a prefix followed by numeric components, e.g. `CERN-TH-2026-123` or `EXAMPLE-PH/26/04`. Unusual alphanumeric schemes may need changes to `report_pattern`.
+- **Report numbers.** Give prefixes such as `["CERN-TH", "EXAMPLE-PH"]`, without a trailing dash or wildcard. The usual formats are a prefix followed by numeric components, e.g. `CERN-TH-2026-123` or `EXAMPLE-PH/26/04`. The optional `year_in_pdf_search` setting in the CERN example narrows expensive full-text searches to nearby years. Remove it or set it to `false` unless your numbers start with `PREFIX-YYYY`. Unusual alphanumeric schemes may need changes to `report_pattern`.
 - **Affiliations.** Supply alternatives as separate strings. The bot compares whole words, ignoring case and most punctuation, against both standardized and raw affiliations on each author. A university name includes its departments. Use a more specific phrase to narrow it down. Acknowledgements, email addresses alone and current staff lists do not qualify. Short aliases can be ambiguous.
 - **Categories.** Use `[]` for all primary categories. Otherwise the first category supplied by INSPIRE must match. Cross-lists are displayed but cannot qualify a paper. Use `math-ph` for `math.MP`.
 - **Late papers.** Every run revisits the last `lookback_days` calendar days in UTC (1–60), bounded by `START_DATE`. The date is the INSPIRE preprint date, falling back to its earliest date. This can precede announcement day. Increase the window after downtime. GitHub schedules can run late or be disabled after prolonged inactivity. Check the Actions tab occasionally.
@@ -74,6 +82,7 @@ With `check_first_page` enabled, report searches also use the INSPIRE full-text 
 Python 3.9+ and the standard library suffice for metadata. Install Poppler (`pdftotext`) for PDF checks. GitHub Actions handles this automatically.
 
 ```sh
+python3 inspect_paper.py 1207.7214  # substitute a known example, even an older one
 python3 papers.py               # read-only search, ignores delivery history
 python3 -m unittest -v           # offline tests, simulated delivery
 python3 check_inspire.py        # live read-only checks using CERN as a reference
