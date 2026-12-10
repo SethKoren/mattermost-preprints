@@ -161,14 +161,92 @@ def extract(pdf):
     return text
 
 
+import atexit
+import xml.etree.ElementTree as ET
+from collections import Counter
+
+traffic = Counter()
+cache_dir = Path('.arxiv-cache')
+last_request = None
+
+
+def count_request(kind):
+    global last_request
+    if last_request is not None:
+        time.sleep(max(0, 15.1 - (time.monotonic() - last_request)))
+    last_request = time.monotonic()
+    traffic[kind] += 1
+
+
+@atexit.register
+def totals():
+    print('arXiv requests:', sum(traffic[k] for k in ('metadata', 'abstract', 'pdf')),
+          {k: traffic[k] for k in ('metadata', 'abstract', 'pdf', 'cache_hits')})
+
+
+def cached(name):
+    try:
+        obj = json.loads((cache_dir / name).read_text())
+        return obj if isinstance(obj, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def remember(name, data):
+    cache_dir.mkdir(exist_ok=True)
+    dest = cache_dir / name
+    tmp = dest.with_suffix('.tmp')
+    tmp.write_text(json.dumps(data))
+    tmp.replace(dest)
+
+
+def oai(**params):
+    count_request('metadata')
+    url = 'https://oaipmh.arxiv.org/oai?' + urllib.parse.urlencode(params)
+    req = urllib.request.Request(url, headers={'User-Agent': 'MattermostPreprints/2.0'})
+    with urllib.request.urlopen(req, timeout=60) as response:
+        root = ET.fromstring(response.read(32000000))
+    error = root.find('{*}error')
+    if error is not None and error.get('code') != 'noRecordsMatch':
+        raise ValueError('OAI error ' + str(error.get('code')))
+    return root
+
+
+def page_cache(key, download):
+    if not re.fullmatch(r'\d{4}\.\d{4,5}', key):
+        raise ValueError('Invalid paper ID')
+    name = key + '.json'
+    old = cached(name)
+    today = dt.datetime.now(dt.timezone.utc).date().isoformat()
+    if old.get('day') == today and old.get('text'):
+        traffic['cache_hits'] += 1
+        return old['text']
+    try:
+        root = oai(verb='GetRecord', metadataPrefix='arXiv', identifier='oai:arXiv.org:' + key)
+        stamp = root.findtext('.//{*}header/{*}datestamp')
+    except (OSError, ValueError, ET.ParseError):
+        stamp = None
+    if stamp and stamp == old.get('stamp') and old.get('text'):
+        text = old['text']
+        traffic['cache_hits'] += 1
+    else:
+        count_request('pdf')
+        text = download(key)
+    if text and text.strip():
+        remember(name, dict(day=today, stamp=stamp, text=text))
+    return text
+
+
 def first_page(key):
+    return page_cache(key, download_page)
+
+
+def download_page(key):
     try:
         return extract(fetch("https://arxiv.org/pdf/" + key, 40000000))
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         print(f"Warning: cannot read {key} ({type(exc).__name__}). Will retry on later searches.")
         return ""
-    finally:
-        time.sleep(3.2)
 
 
 def clean(s):
