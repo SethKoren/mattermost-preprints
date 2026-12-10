@@ -31,6 +31,11 @@ jobs:
           persist-credentials: false
       - name: Ensure PDF reader is available
         run: command -v pdftotext || (sudo apt-get update && sudo apt-get install -y poppler-utils)
+      - uses: actions/cache/restore@v4
+        with:
+          path: .arxiv-cache
+          key: pages-v1-${{ github.run_id }}
+          restore-keys: pages-v1-
       - name: Test and find papers
         env:
           START: ${{ vars.START_DATE }}
@@ -44,6 +49,11 @@ jobs:
           args=()
           if [[ -n "$START" ]]; then args+=(--since "$START"); fi
           python3 papers.py "${args[@]}" --output "$RUNNER_TEMP/papers.json"
+      - uses: actions/cache/save@v4
+        if: hashFiles('.arxiv-cache/*.json') != ''
+        with:
+          path: .arxiv-cache
+          key: pages-v1-${{ hashFiles('.arxiv-cache/*.json') }}
       - name: Preview
         if: inputs.mode == 'preview'
         env:
