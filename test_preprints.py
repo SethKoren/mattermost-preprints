@@ -245,3 +245,35 @@ class Delivery(unittest.TestCase):
         self.assertEqual(payload["sha"], "one")
         self.assertEqual(log.sha, "two")
         self.assertEqual(json.loads(base64.b64decode(payload["content"]))["org/fork"][KEY], "pending")
+
+
+class TrafficTests(unittest.TestCase):
+    def test_negative_result_revision_and_retry(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch, Mock
+        import papers as app
+        key = '2612.11888'
+        def stamp(day):
+            return app.ET.fromstring('<r><header><datestamp>'+day+'</datestamp></header></r>')
+        fetch = Mock(side_effect=['no number', '', 'revised'])
+        with tempfile.TemporaryDirectory() as d, patch.object(app, 'cache_dir', Path(d)), patch.object(app, 'count_request'), patch.object(app, 'oai', side_effect=[stamp('1'), stamp('1'), stamp('2'), stamp('2')]):
+            def expire():
+                name = key + '.json'
+                app.remember(name, dict(app.cached(name), day='old'))
+            self.assertEqual(app.page_cache(key, fetch), 'no number')
+            self.assertEqual(app.page_cache(key, fetch), 'no number')
+            expire()
+            self.assertEqual(app.page_cache(key, fetch), 'no number')
+            expire()
+            self.assertEqual(app.page_cache(key, fetch), '')
+            self.assertEqual(app.page_cache(key, fetch), 'revised')
+            self.assertEqual(fetch.call_count, 3)
+
+    def test_spacing(self):
+        import papers as app
+        from unittest.mock import patch
+        with patch.object(app, 'last_request', 100), patch.object(app.time, 'monotonic', return_value=102), patch.object(app.time, 'sleep') as wait:
+            app.count_request('test')
+            self.assertGreaterEqual(wait.call_args[0][0], 13)
+
